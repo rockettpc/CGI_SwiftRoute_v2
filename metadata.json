@@ -1,0 +1,8 @@
+{
+  "name": "SwiftRoute Delivery Optimizer",
+  "description": "A professional-grade delivery route optimization system that parses CRM exports, groups stops by address, calculates optimal paths, and provides logistics intelligence using Gemini AI.",
+  "requestFramePermissions": [
+    "geolocation"
+  ],
+  "majorCapabilities": []
+}
