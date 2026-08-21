@@ -1,14 +1,14 @@
 # SwiftRoute Delivery Optimizer
 
-A fleet management and route optimization web application tailored for distribution logistics. SwiftRoute imports CRM delivery orders, aggregates stops, optimizes route sequences using distance heuristics, displays driving routes on interactive maps, leverages Google Gemini AI for geocoding and executive intelligence, and exports driver manifests and PDF reports.
+A fleet management and route optimization web application tailored for distribution logistics. SwiftRoute imports CRM delivery orders, aggregates stops, optimizes route sequences using distance heuristics, displays driving routes on interactive maps, leverages OpenStreetMap Nominatim for geocoding, and exports driver manifests and PDF reports. It also persists saved routes using a Node.js API and a MariaDB database.
 
 ---
 
 ## Features
 
 - **CRM CSV Ingestion & Parsing**: Parses CSV exports, handles multi-line order grouping, currency strings, weight/piece aggregations, and automatically segregates standard deliveries from Will Call/pickup orders.
-- **Stop Aggregation**: Automatically groups multiple invoices/orders for the same customer location into a single stop.
-- **AI Geocoding & Route Intelligence**: Uses Google Gemini AI (`@google/genai`) to batch geocode delivery addresses and generate executive load-balancing summaries and driver safety insights.
+- **Geocoding & Stop Aggregation**: Automatically groups multiple invoices/orders for the same customer location into a single stop. Uses OpenStreetMap Nominatim API to batch geocode delivery addresses without requiring an API key.
+- **Route Persistence**: Save, update, and manage historical daily route plans in a MariaDB database through a Node.js Express backend.
 - **Route Optimization**: Employs Nearest Neighbor TSP heuristics to sequence stops from and returning to the main warehouse (Anaheim, CA) with a 100-mile operational radius boundary.
 - **Interactive Mapping**: Powered by Leaflet and OpenStreetMap with street-level driving polyline routing via OSRM, customized SVG map pins, and stop details (weight, value, piece counts).
 - **Drag-and-Drop Route Management**: Interactively reorder stops within a route or move orders between routes with drag-and-drop.
@@ -23,8 +23,9 @@ A fleet management and route optimization web application tailored for distribut
 | :--- | :--- |
 | **Frontend Framework** | React 19, TypeScript, Vite 6 |
 | **Styling & UI** | Tailwind CSS, Lucide React Icons |
-| **Mapping & GIS** | Leaflet 1.9.4, React-Leaflet 5.0.0, OpenStreetMap, OSRM API |
-| **AI / LLM** | Google Gen AI SDK (`@google/genai`) |
+| **Mapping & GIS** | Leaflet 1.9.4, React-Leaflet 5.0.0, OpenStreetMap, OSRM API, Nominatim |
+| **Backend API** | Node.js, Express |
+| **Database** | MariaDB |
 | **Reporting / Export** | jsPDF, jsPDF-AutoTable |
 | **Containerization** | Docker, Nginx Alpine, Docker Compose |
 
@@ -34,12 +35,15 @@ A fleet management and route optimization web application tailored for distribut
 
 ```
 CGI_SwiftRoute_v2/
+├── backend/                  # Node.js Express backend API for database CRUD operations
 ├── components/
-│   └── RouteMap.tsx          # Leaflet map container, markers, polylines, and resize observers
+│   ├── RouteMap.tsx          # Leaflet map container, markers, polylines
+│   ├── SaveRouteModal.tsx    # Modal for saving/updating routes to MariaDB
+│   └── SavedRoutesHistory.tsx# Dashboard for viewing historical saved route plans
 ├── services/
+│   ├── apiService.ts         # Frontend API client for interacting with the backend
 │   ├── csvParser.ts          # Custom CSV parsing for CRM manifests
-│   ├── geminiService.ts      # Gemini AI batch geocoding & route intelligence
-│   ├── optimizer.ts          # Stop aggregation, coordinates enrichment, TSP optimizer
+│   ├── optimizer.ts          # Stop aggregation, Nominatim enrichment, TSP optimizer
 │   └── routingService.ts     # OSRM street-level driving route polyline fetcher
 ├── App.tsx                   # Main application state, UI dashboard, and dispatch modals
 ├── constants.tsx             # Warehouse coordinates (Anaheim, CA) and route color palette
@@ -47,9 +51,11 @@ CGI_SwiftRoute_v2/
 ├── index.html                # HTML entry point
 ├── index.tsx                 # React application root with Leaflet styling
 ├── index.css                 # Global CSS and Leaflet container rules
-├── vite.config.ts            # Vite configuration with environment variable mapping
-├── Dockerfile                # Multi-stage Docker build (Node 22 -> Nginx Alpine)
-├── docker-compose.yml        # Docker Compose configuration (Default port: 8080)
+├── vite.config.ts            # Vite configuration
+├── Dockerfile                # Frontend Docker build (Node 22 -> Nginx Alpine)
+├── Dockerfile.backend        # Backend Docker build
+├── docker-compose.yml        # Multi-container orchestration (App, Backend, DB, phpMyAdmin)
+├── scripts/                  # Automated backup scripts (DB and source code)
 ├── .env.example              # Environment variables template
 └── package.json              # Project dependencies and npm scripts
 ```
@@ -72,19 +78,22 @@ CGI_SwiftRoute_v2/
    ```bash
    cp .env.example .env
    ```
-   Add your Gemini API key (optional for AI features):
+   Modify database passwords and ports if needed:
    ```env
-   GEMINI_API_KEY=your_gemini_api_key_here
    PORT=8080
+   DB_PORT_HOST=3307
+   PHPMYADMIN_PORT=8082
+   MYSQL_ROOT_PASSWORD=swiftroute_root_secret
    ```
 
-2. **Build and Start Container:**
+2. **Build and Start Containers:**
    ```bash
    docker compose up -d --build
    ```
 
 3. **Access Application:**
-   Open [http://localhost:8080](http://localhost:8080) in your browser.
+   - Main App: [http://localhost:8080](http://localhost:8080)
+   - phpMyAdmin (Database Management): [http://localhost:8082](http://localhost:8082)
 
 4. **Container Management:**
    ```bash
@@ -94,7 +103,7 @@ CGI_SwiftRoute_v2/
    # Restart container
    docker compose restart
 
-   # Stop container
+   # Stop containers
    docker compose down
    ```
 
@@ -104,18 +113,24 @@ CGI_SwiftRoute_v2/
 
 1. **Install Dependencies:**
    ```bash
+   # Install frontend dependencies
    npm install
+
+   # Install backend dependencies
+   cd backend && npm install
+   cd ..
    ```
 
 2. **Configure Environment:**
-   Create a `.env` file in the root directory:
-   ```env
-   GEMINI_API_KEY=your_gemini_api_key_here
-   ```
+   Create a `.env` file in the root directory for any local configuration.
 
-3. **Start Development Server:**
+3. **Start Development Servers:**
    ```bash
+   # In terminal 1 (Frontend):
    npm run dev
+
+   # In terminal 2 (Backend):
+   cd backend && npm run dev
    ```
    Open the local URL displayed in the terminal (defaults to `http://localhost:3000`).
 

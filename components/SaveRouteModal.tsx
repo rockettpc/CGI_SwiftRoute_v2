@@ -8,7 +8,6 @@ interface SaveRouteModalProps {
   onClose: () => void;
   routes: RouteGroup[];
   metrics: OptimizationMetrics | null;
-  intelligence?: string;
   existingId?: number | null;
   existingName?: string;
   existingDate?: string;
@@ -21,7 +20,6 @@ export const SaveRouteModal: React.FC<SaveRouteModalProps> = ({
   onClose,
   routes,
   metrics,
-  intelligence,
   existingId,
   existingName,
   existingDate,
@@ -63,7 +61,6 @@ export const SaveRouteModal: React.FC<SaveRouteModalProps> = ({
           totalWeight: metrics?.totalWeight || routes.reduce((acc, r) => acc + r.totalWeight, 0),
           totalValue: metrics?.totalValue || routes.reduce((acc, r) => acc + r.totalValue, 0),
           routeData: routes,
-          aiIntelligence: intelligence,
         });
         onSuccess(existingId);
       } else {
@@ -76,7 +73,6 @@ export const SaveRouteModal: React.FC<SaveRouteModalProps> = ({
           totalWeight: metrics?.totalWeight || routes.reduce((acc, r) => acc + r.totalWeight, 0),
           totalValue: metrics?.totalValue || routes.reduce((acc, r) => acc + r.totalValue, 0),
           routeData: routes,
-          aiIntelligence: intelligence,
         });
         onSuccess(result.id);
       }
@@ -89,7 +85,7 @@ export const SaveRouteModal: React.FC<SaveRouteModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 max-w-lg w-full overflow-hidden">
         {/* Header */}
         <div className="bg-gradient-to-r from-indigo-900 to-slate-900 text-white px-6 py-5 flex items-center justify-between">

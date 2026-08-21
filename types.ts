@@ -62,7 +62,6 @@ export interface SavedRouteHeader {
   total_weight: number;
   total_value: number;
   raw_filename?: string | null;
-  ai_intelligence?: string | null;
   created_at: string;
   updated_at: string;
 }

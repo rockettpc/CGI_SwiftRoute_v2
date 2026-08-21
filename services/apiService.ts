@@ -12,7 +12,6 @@ export interface SaveRouteParams {
   totalValue: number;
   rawFilename?: string;
   routeData: RouteGroup[];
-  aiIntelligence?: string;
 }
 
 export async function fetchSavedRoutes(filters?: {

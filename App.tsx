@@ -32,7 +32,6 @@ import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import { parseCRMExport } from './services/csvParser';
 import { groupOrdersIntoStops, enrichWithCoordinates, optimizeRoute } from './services/optimizer';
-import { getRouteIntelligence } from './services/geminiService';
 import { RouteGroup, OptimizationMetrics, Stop, SavedRouteHeader, SavedRouteRecord } from './types';
 import { WAREHOUSE_LOCATION } from './constants';
 import RouteMap from './components/RouteMap';
@@ -45,8 +44,6 @@ const App: React.FC = () => {
   const [metrics, setMetrics] = useState<OptimizationMetrics | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [loadingStep, setLoadingStep] = useState<'idle' | 'parsing' | 'geocoding' | 'optimizing'>('idle');
-  const [intelligence, setIntelligence] = useState<string>("");
-  const [showIntelligence, setShowIntelligence] = useState(false);
 
   // Persistence & History State
   const [mainTab, setMainTab] = useState<'optimizer' | 'history'>('optimizer');
@@ -146,26 +143,10 @@ const App: React.FC = () => {
     });
   };
 
-  const fetchIntelligence = async () => {
-    if (routes.length === 0) return;
-    setIsLoading(true);
-    setLoadingStep('optimizing'); // Reuse optimizing step for Intel
-    const deliveryRoutes = routes.filter(r => !r.isWillCall);
-    const summary = await getRouteIntelligence(deliveryRoutes);
-    setIntelligence(summary);
-    setShowIntelligence(true);
-    setIsLoading(false);
-    setLoadingStep('idle');
-  };
-
   const handleReopenRoutePlan = (record: SavedRouteRecord) => {
     setRoutes(record.route_data);
     const totalStops = record.route_data.reduce((acc, r) => acc + r.stops.length, 0);
     updateMetrics(record.route_data, totalStops);
-    if (record.ai_intelligence) {
-      setIntelligence(record.ai_intelligence);
-      setShowIntelligence(true);
-    }
     setActivePlanMeta({
       id: record.id,
       name: record.plan_name,
@@ -621,14 +602,6 @@ const App: React.FC = () => {
             <FileText size={18} />
             Export PDF Report
           </button>
-          <button 
-            onClick={fetchIntelligence}
-            disabled={routes.length === 0 || isLoading}
-            className="flex items-center gap-2 px-4 py-2 bg-blue-50 text-blue-700 border border-blue-200 rounded-xl hover:bg-blue-100 transition-colors disabled:opacity-50 text-sm font-semibold"
-          >
-            <BrainCircuit size={18} />
-            Route Intel
-          </button>
         </div>
       </header>
 
@@ -977,36 +950,6 @@ const App: React.FC = () => {
         </div>
       )}
 
-      {/* Intelligence Modal */}
-      {showIntelligence && (
-        <div className="fixed inset-0 z-[60] bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-6">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[80vh] flex flex-col overflow-hidden animate-in zoom-in-95">
-            <div className="p-6 border-b border-slate-100 flex items-center justify-between bg-blue-600 text-white">
-              <div className="flex items-center gap-3">
-                <BrainCircuit size={24} />
-                <h2 className="text-xl font-bold">Route Intelligence Analysis</h2>
-              </div>
-              <button onClick={() => setShowIntelligence(false)} className="hover:bg-white/20 p-1 rounded transition-colors">
-                <X size={24} />
-              </button>
-            </div>
-            <div className="p-8 overflow-y-auto prose prose-slate max-w-none bg-slate-50">
-              <div className="whitespace-pre-wrap text-slate-700 leading-relaxed font-medium bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
-                {intelligence}
-              </div>
-            </div>
-            <div className="p-6 border-t border-slate-100 flex justify-end bg-white">
-              <button 
-                onClick={() => setShowIntelligence(false)}
-                className="px-6 py-2 bg-slate-900 text-white rounded-lg font-bold hover:bg-slate-800 transition-colors shadow-lg"
-              >
-                Close Insights
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Modern Multi-Step Loading Overlay */}
       {isLoading && (
         <div className="fixed inset-0 z-[9999] bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-4">
@@ -1064,7 +1007,6 @@ const App: React.FC = () => {
         onClose={() => setShowSaveModal(false)}
         routes={routes}
         metrics={metrics}
-        intelligence={intelligence}
         existingId={activePlanMeta?.id}
         existingName={activePlanMeta?.name}
         existingDate={activePlanMeta?.date}

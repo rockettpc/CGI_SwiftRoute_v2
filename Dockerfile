@@ -12,10 +12,6 @@ RUN npm ci || npm install
 # Copy application source
 COPY . .
 
-# Build arguments for environment variables
-ARG GEMINI_API_KEY
-ENV GEMINI_API_KEY=$GEMINI_API_KEY
-
 # Build production assets
 RUN npm run build
 

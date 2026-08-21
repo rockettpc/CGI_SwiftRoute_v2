@@ -49,14 +49,10 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-      args:
-        GEMINI_API_KEY: ${GEMINI_API_KEY:-}
     container_name: swiftroute_app
     restart: unless-stopped
     ports:
       - "${PORT:-8080}:80"
-    environment:
-      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
     depends_on:
       - backend
 

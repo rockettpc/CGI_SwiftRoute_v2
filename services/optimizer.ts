@@ -1,6 +1,39 @@
 
 import { Stop } from '../types';
-import { batchGeocodeAddresses } from './geminiService';
+import { WAREHOUSE_LOCATION } from '../constants';
+
+const NOMINATIM_URL = 'https://nominatim.openstreetmap.org/search';
+
+/**
+ * Geocode a single address using Nominatim (OpenStreetMap)
+ */
+const geocodeAddress = async (address: string): Promise<{lat: number, lng: number} | null> => {
+  try {
+    const url = new URL(NOMINATIM_URL);
+    url.searchParams.append('q', address);
+    url.searchParams.append('format', 'json');
+    url.searchParams.append('limit', '1');
+
+    const res = await fetch(url.toString(), {
+      headers: {
+        // Nominatim requires a user-agent
+        'User-Agent': 'SwiftRoute Optimizer App'
+      }
+    });
+
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data && data.length > 0) {
+      return {
+        lat: parseFloat(data[0].lat),
+        lng: parseFloat(data[0].lon)
+      };
+    }
+  } catch (error) {
+    console.error('Geocoding error for address:', address, error);
+  }
+  return null;
+};
 import { WAREHOUSE_LOCATION } from '../constants';
 
 /**
@@ -89,10 +122,15 @@ export const enrichWithCoordinates = async (stops: Stop[]): Promise<Stop[]> => {
   // Create full address strings only for delivery stops
   const addressList = deliveryStops.map(s => `${s.address}, ${s.city}, ${s.state} ${s.zip}`);
   
-  // Call AI Service to batch geocode ONLY delivery addresses
+  // Call Nominatim API for each delivery address with a delay to respect rate limits (1 req/sec)
   let coordsMap = new Map<string, { lat: number; lng: number }>();
-  if (addressList.length > 0) {
-    coordsMap = await batchGeocodeAddresses(addressList);
+  for (const address of Array.from(new Set(addressList))) {
+    const coords = await geocodeAddress(address);
+    if (coords) {
+      coordsMap.set(address, coords);
+    }
+    // Delay 1000ms to respect OpenStreetMap Nominatim rate limits
+    await new Promise(resolve => setTimeout(resolve, 1000));
   }
 
   return stops.map((stop) => {
