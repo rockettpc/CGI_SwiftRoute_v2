@@ -1,4 +1,50 @@
 services:
+  mariadb:
+    image: mariadb:11
+    container_name: swiftroute_mariadb
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-swiftroute_root_secret}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-swiftroute_db}
+      MYSQL_USER: ${MYSQL_USER:-swiftroute_user}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-swiftroute_pass}
+    ports:
+      - "${DB_PORT_HOST:-3306}:3306"
+    volumes:
+      - mariadb_data:/var/lib/mysql
+
+  phpmyadmin:
+    image: phpmyadmin/phpmyadmin:latest
+    container_name: swiftroute_phpmyadmin
+    restart: unless-stopped
+    environment:
+      PMA_HOST: mariadb
+      PMA_PORT: 3306
+      PMA_ARBITRARY: 1
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-swiftroute_root_secret}
+    ports:
+      - "${PHPMYADMIN_PORT:-8081}:80"
+    depends_on:
+      - mariadb
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    container_name: swiftroute_backend
+    restart: unless-stopped
+    environment:
+      DB_HOST: mariadb
+      DB_PORT: 3306
+      DB_USER: ${MYSQL_USER:-swiftroute_user}
+      DB_PASSWORD: ${MYSQL_PASSWORD:-swiftroute_pass}
+      DB_NAME: ${MYSQL_DATABASE:-swiftroute_db}
+      PORT: 5000
+    depends_on:
+      - mariadb
+    ports:
+      - "5000:5000"
+
   swiftroute:
     build:
       context: .
@@ -11,3 +57,35 @@ services:
       - "${PORT:-8080}:80"
     environment:
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+    depends_on:
+      - backend
+
+  db-backup:
+    image: mariadb:11
+    container_name: swiftroute_db_backup
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        mkdir -p /backups
+        echo "Database backup service active. Backup scheduled every 24 hours."
+        while true; do
+          TIMESTAMP=$$(date +%Y-%m-%d_%H%M%S)
+          echo "[Backup] Starting MariaDB backup at $$TIMESTAMP..."
+          mariadb-dump -h mariadb -u ${MYSQL_USER:-swiftroute_user} -p${MYSQL_PASSWORD:-swiftroute_pass} ${MYSQL_DATABASE:-swiftroute_db} | gzip > /backups/swiftroute_backup_$$TIMESTAMP.sql.gz
+          if [ $$? -eq 0 ]; then
+            echo "[Backup] Backup completed successfully: /backups/swiftroute_backup_$$TIMESTAMP.sql.gz"
+            # Cleanup backups older than 30 days
+            find /backups -name "swiftroute_backup_*.sql.gz" -mtime +30 -delete
+          else
+            echo "[Backup Error] MariaDB dump failed."
+          fi
+          sleep 86400
+        done
+    volumes:
+      - ./backups:/backups
+    depends_on:
+      - mariadb
+
+volumes:
+  mariadb_data:

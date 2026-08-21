@@ -23,16 +23,21 @@ import {
   ArrowRightLeft,
   RefreshCw,
   Loader2,
-  CheckCircle2
+  CheckCircle2,
+  Save,
+  Database,
+  History
 } from 'lucide-react';
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import { parseCRMExport } from './services/csvParser';
 import { groupOrdersIntoStops, enrichWithCoordinates, optimizeRoute } from './services/optimizer';
 import { getRouteIntelligence } from './services/geminiService';
-import { RouteGroup, OptimizationMetrics, Stop } from './types';
+import { RouteGroup, OptimizationMetrics, Stop, SavedRouteHeader, SavedRouteRecord } from './types';
 import { WAREHOUSE_LOCATION } from './constants';
 import RouteMap from './components/RouteMap';
+import { SaveRouteModal } from './components/SaveRouteModal';
+import { SavedRoutesHistory } from './components/SavedRoutesHistory';
 
 const App: React.FC = () => {
   const [routes, setRoutes] = useState<RouteGroup[]>([]);
@@ -42,6 +47,18 @@ const App: React.FC = () => {
   const [loadingStep, setLoadingStep] = useState<'idle' | 'parsing' | 'geocoding' | 'optimizing'>('idle');
   const [intelligence, setIntelligence] = useState<string>("");
   const [showIntelligence, setShowIntelligence] = useState(false);
+
+  // Persistence & History State
+  const [mainTab, setMainTab] = useState<'optimizer' | 'history'>('optimizer');
+  const [showSaveModal, setShowSaveModal] = useState(false);
+  const [activePlanMeta, setActivePlanMeta] = useState<{
+    id?: number;
+    name?: string;
+    date?: string;
+    status?: string;
+  } | null>(null);
+  const [loadedFileName, setLoadedFileName] = useState<string>('');
+
   
   // Tabs State
   const [viewMode, setViewMode] = useState<'delivery' | 'willcall'>('delivery');
@@ -140,6 +157,34 @@ const App: React.FC = () => {
     setIsLoading(false);
     setLoadingStep('idle');
   };
+
+  const handleReopenRoutePlan = (record: SavedRouteRecord) => {
+    setRoutes(record.route_data);
+    const totalStops = record.route_data.reduce((acc, r) => acc + r.stops.length, 0);
+    updateMetrics(record.route_data, totalStops);
+    if (record.ai_intelligence) {
+      setIntelligence(record.ai_intelligence);
+      setShowIntelligence(true);
+    }
+    setActivePlanMeta({
+      id: record.id,
+      name: record.plan_name,
+      date: record.route_date,
+      status: record.status
+    });
+    setMainTab('optimizer');
+  };
+
+  const handleEditRoutePlanModal = (header: SavedRouteHeader) => {
+    setActivePlanMeta({
+      id: header.id,
+      name: header.plan_name,
+      date: header.route_date,
+      status: header.status
+    });
+    setShowSaveModal(true);
+  };
+
 
   // ... [Keep existing handleExportReport, Drag/Drop handlers, Share handlers unchanged] ...
   const handleExportReport = () => {
@@ -513,27 +558,65 @@ const App: React.FC = () => {
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col font-sans">
       {/* Navbar */}
-      <header className="bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between sticky top-0 z-50">
-        <div className="flex items-center gap-3">
-          <div className="bg-blue-600 p-2 rounded-lg text-white">
-            <Truck size={24} />
+      <header className="bg-white border-b border-slate-200 px-6 py-4 flex flex-wrap items-center justify-between gap-4 sticky top-0 z-50 shadow-sm">
+        <div className="flex items-center gap-6">
+          <div className="flex items-center gap-3">
+            <div className="bg-blue-600 p-2 rounded-lg text-white shadow-md shadow-blue-200">
+              <Truck size={24} />
+            </div>
+            <div>
+              <h1 className="text-xl font-bold tracking-tight text-slate-900">SwiftRoute Optimizer</h1>
+              <p className="text-xs text-slate-500 font-medium uppercase tracking-wider">Fleet Management & Persistence</p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-xl font-bold tracking-tight text-slate-900">SwiftRoute Optimizer</h1>
-            <p className="text-xs text-slate-500 font-medium uppercase tracking-wider">Fleet Management System</p>
-          </div>
+
+          {/* Main Navigation Tabs */}
+          <nav className="flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200/80">
+            <button
+              onClick={() => setMainTab('optimizer')}
+              className={`flex items-center gap-2 px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                mainTab === 'optimizer'
+                  ? 'bg-white text-blue-700 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Truck size={15} />
+              Route Optimizer
+            </button>
+            <button
+              onClick={() => setMainTab('history')}
+              className={`flex items-center gap-2 px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                mainTab === 'history'
+                  ? 'bg-white text-indigo-700 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Database size={15} />
+              Saved History
+            </button>
+          </nav>
         </div>
 
-        <div className="flex items-center gap-4">
-          <label className="flex items-center gap-2 px-4 py-2 bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-colors cursor-pointer text-sm font-semibold shadow-sm">
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex items-center gap-2 px-4 py-2 bg-slate-900 text-white rounded-xl hover:bg-slate-800 transition-colors cursor-pointer text-sm font-semibold shadow-sm">
             <FileUp size={18} />
             Import CRM CSV
             <input type="file" accept=".csv" className="hidden" onChange={processFile} />
           </label>
+
+          <button
+            onClick={() => setShowSaveModal(true)}
+            disabled={routes.length === 0}
+            className="flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl transition-all shadow-md shadow-indigo-200 disabled:opacity-50 text-sm font-semibold"
+          >
+            <Save size={18} />
+            {activePlanMeta?.id ? 'Update Saved Plan' : 'Save Daily Route'}
+          </button>
+
           <button 
             onClick={handleExportReport}
             disabled={routes.length === 0}
-            className="flex items-center gap-2 px-4 py-2 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg hover:bg-emerald-100 transition-colors disabled:opacity-50 text-sm font-semibold"
+            className="flex items-center gap-2 px-4 py-2 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl hover:bg-emerald-100 transition-colors disabled:opacity-50 text-sm font-semibold"
           >
             <FileText size={18} />
             Export PDF Report
@@ -541,7 +624,7 @@ const App: React.FC = () => {
           <button 
             onClick={fetchIntelligence}
             disabled={routes.length === 0 || isLoading}
-            className="flex items-center gap-2 px-4 py-2 bg-blue-50 text-blue-700 border border-blue-200 rounded-lg hover:bg-blue-100 transition-colors disabled:opacity-50 text-sm font-semibold"
+            className="flex items-center gap-2 px-4 py-2 bg-blue-50 text-blue-700 border border-blue-200 rounded-xl hover:bg-blue-100 transition-colors disabled:opacity-50 text-sm font-semibold"
           >
             <BrainCircuit size={18} />
             Route Intel
@@ -549,7 +632,16 @@ const App: React.FC = () => {
         </div>
       </header>
 
-      <main className="flex-1 p-6 grid grid-cols-12 gap-6 overflow-hidden max-h-[calc(100vh-80px)]">
+      {mainTab === 'history' ? (
+        <main className="flex-1 p-6 overflow-y-auto max-w-7xl mx-auto w-full">
+          <SavedRoutesHistory
+            onReopenRoutePlan={handleReopenRoutePlan}
+            onEditRoutePlanModal={handleEditRoutePlanModal}
+          />
+        </main>
+      ) : (
+        <main className="flex-1 p-6 grid grid-cols-12 gap-6 overflow-hidden max-h-[calc(100vh-80px)]">
+
         {/* Left Column: Stats & Fleet */}
         <div className="col-span-12 lg:col-span-3 flex flex-col gap-4 overflow-y-auto pr-2 custom-scrollbar">
           {/* Global Dashboard Cards */}
@@ -832,6 +924,7 @@ const App: React.FC = () => {
           )}
         </div>
       </main>
+      )}
 
       {/* Share / Dispatch Modal */}
       {showShareModal && (
@@ -964,6 +1057,22 @@ const App: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Save Route Modal */}
+      <SaveRouteModal
+        isOpen={showSaveModal}
+        onClose={() => setShowSaveModal(false)}
+        routes={routes}
+        metrics={metrics}
+        intelligence={intelligence}
+        existingId={activePlanMeta?.id}
+        existingName={activePlanMeta?.name}
+        existingDate={activePlanMeta?.date}
+        existingStatus={activePlanMeta?.status}
+        onSuccess={(id) => {
+          setActivePlanMeta((prev) => ({ ...prev, id }));
+        }}
+      />
 
       <style>{`
         .custom-scrollbar::-webkit-scrollbar {
