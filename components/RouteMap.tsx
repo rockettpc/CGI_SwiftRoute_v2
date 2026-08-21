@@ -7,31 +7,20 @@ import { WAREHOUSE_LOCATION, ROUTE_COLORS } from '../constants';
 import { getRoutePolyline } from '../services/routingService';
 
 // -- CUSTOM ICONS GENERATOR --
-// We use L.divIcon with an SVG string to create performant, colored markers without external image dependencies.
+// We use L.divIcon with an SVG string styled with standard CSS drop-shadow to prevent SVG filter artifacting.
 const createMarkerIcon = (color: string) => {
   const svg = `
-  <svg width="100%" height="100%" viewBox="0 0 384 512" version="1.1" xmlns="http://www.w3.org/2000/svg">
-    <filter id="shadow" x="-50%" y="-20%" width="200%" height="150%">
-      <feGaussianBlur in="SourceAlpha" stdDeviation="15" />
-      <feOffset dx="0" dy="15" result="offsetblur" />
-      <feComponentTransfer>
-        <feFuncA type="linear" slope="0.4" />
-      </feComponentTransfer>
-      <feMerge> 
-        <feMergeNode />
-        <feMergeNode in="SourceGraphic" /> 
-      </feMerge>
-    </filter>
-    <path fill="${color}" stroke="white" stroke-width="12" d="M172.268 501.67C26.97 291.031 0 269.413 0 192 0 85.961 85.961 0 192 0s192 85.961 192 192c0 77.413-26.97 99.031-172.268 309.67-9.535 13.774-29.93 13.773-39.464 0z"></path>
-    <circle cx="192" cy="192" r="60" fill="white" />
+  <svg width="30" height="42" viewBox="0 0 384 512" style="filter: drop-shadow(0 3px 5px rgba(0,0,0,0.35)); display: block;" xmlns="http://www.w3.org/2000/svg">
+    <path fill="${color}" stroke="#ffffff" stroke-width="16" d="M172.268 501.67C26.97 291.031 0 269.413 0 192 0 85.961 85.961 0 192 0s192 85.961 192 192c0 77.413-26.97 99.031-172.268 309.67-9.535 13.774-29.93 13.773-39.464 0z"></path>
+    <circle cx="192" cy="192" r="60" fill="#ffffff" />
   </svg>`;
 
   return L.divIcon({
-    className: '', // No extra class needed, SVG handles style
+    className: 'custom-map-pin',
     html: svg,
-    iconSize: [30, 42],     // Size of the marker
-    iconAnchor: [15, 42],   // Point of the icon which will correspond to marker's location (center bottom)
-    popupAnchor: [0, -42],  // Point from which the popup should open relative to the iconAnchor
+    iconSize: [30, 42],
+    iconAnchor: [15, 42],
+    popupAnchor: [0, -42],
   });
 };
 
@@ -42,6 +31,45 @@ interface RouteMapProps {
   routes: RouteGroup[];
   selectedRouteId: string | null;
 }
+
+const MapResizer: React.FC = () => {
+  const map = useMap();
+
+  useEffect(() => {
+    // Initial size invalidation
+    map.invalidateSize();
+
+    // Staggered size invalidations to ensure proper tile loading across layout renders
+    const timers = [
+      setTimeout(() => map.invalidateSize(), 100),
+      setTimeout(() => map.invalidateSize(), 300),
+      setTimeout(() => map.invalidateSize(), 600),
+      setTimeout(() => map.invalidateSize(), 1200)
+    ];
+
+    const container = map.getContainer();
+    let resizeObserver: ResizeObserver | null = null;
+    if (container && typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => {
+        map.invalidateSize();
+      });
+      resizeObserver.observe(container);
+    }
+
+    const handleResize = () => {
+      map.invalidateSize();
+    };
+    window.addEventListener('resize', handleResize);
+
+    return () => {
+      timers.forEach(t => clearTimeout(t));
+      if (resizeObserver) resizeObserver.disconnect();
+      window.removeEventListener('resize', handleResize);
+    };
+  }, [map]);
+
+  return null;
+};
 
 const MapUpdater: React.FC<{ routes: RouteGroup[] }> = ({ routes }) => {
   const map = useMap();
@@ -92,10 +120,14 @@ const RouteMap: React.FC<RouteMapProps> = ({ routes, selectedRouteId }) => {
         center={[WAREHOUSE_LOCATION.lat, WAREHOUSE_LOCATION.lng]} 
         zoom={10} 
         scrollWheelZoom={true}
+        className="h-full w-full"
+        style={{ height: '100%', width: '100%' }}
       >
+        <MapResizer />
         <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+          url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+          maxZoom={19}
         />
         
         {/* 100 Mile Radius Boundary */}
