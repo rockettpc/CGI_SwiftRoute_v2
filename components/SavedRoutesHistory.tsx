@@ -149,13 +149,13 @@ export const SavedRoutesHistory: React.FC<SavedRoutesHistoryProps> = ({
 
           <div className="flex flex-wrap items-center gap-3">
             <a
-              href="http://localhost:8081"
+              href="http://localhost:8082"
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center gap-2 px-4 py-2.5 bg-slate-800/90 hover:bg-slate-700/90 border border-slate-700 text-white rounded-xl text-sm font-semibold transition-all shadow-md group"
             >
               <ExternalLink className="w-4 h-4 text-indigo-400 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
-              Open phpMyAdmin (Port 8081)
+              Open phpMyAdmin (Port 8082)
             </a>
 
             <button

@@ -2,7 +2,7 @@ FROM node:22-alpine AS builder
 
 WORKDIR /app
 
-COPY backend/package.json backend/package-lock.json* ./
+COPY backend/package*.json ./
 RUN npm install
 
 COPY backend/ ./
@@ -12,8 +12,8 @@ FROM node:22-alpine AS runner
 
 WORKDIR /app
 
-COPY backend/package.json backend/package-lock.json* ./
-RUN npm install --only=production
+COPY backend/package*.json ./
+RUN npm install --omit=dev
 
 COPY --from=builder /app/dist ./dist
 
