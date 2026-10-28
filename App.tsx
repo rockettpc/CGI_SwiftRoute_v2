@@ -31,7 +31,8 @@ import {
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import { parseCRMExport } from './services/csvParser';
-import { groupOrdersIntoStops, enrichWithCoordinates, optimizeRoute } from './services/optimizer';
+import { groupOrdersIntoStops, enrichWithCoordinates, optimizeRoute, ensureStopsGeocoded } from './services/optimizer';
+import { updateRoutePlan } from './services/apiService';
 import { RouteGroup, OptimizationMetrics, Stop, SavedRouteHeader, SavedRouteRecord } from './types';
 import { WAREHOUSE_LOCATION } from './constants';
 import RouteMap from './components/RouteMap';
@@ -68,6 +69,10 @@ const App: React.FC = () => {
   const [showShareModal, setShowShareModal] = useState(false);
   const [dispatchText, setDispatchText] = useState("");
   const [masterMapLink, setMasterMapLink] = useState("");
+
+  // State for single-route re-optimization
+  const [isReoptimizing, setIsReoptimizing] = useState(false);
+  const [reoptimizedSuccess, setReoptimizedSuccess] = useState(false);
 
   const processFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -153,6 +158,7 @@ const App: React.FC = () => {
 
   const handleReopenRoutePlan = (record: SavedRouteRecord) => {
     setRoutes(record.route_data);
+    setSelectedRouteId(null);
     const totalStops = record.route_data.reduce((acc, r) => acc + r.stops.length, 0);
     updateMetrics(record.route_data, totalStops);
     setActivePlanMeta({
@@ -457,24 +463,52 @@ const App: React.FC = () => {
     setDraggedItem(null);
   };
   
-  const handleReoptimize = (e: React.MouseEvent) => {
+  const handleReoptimize = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!selectedRouteId) return;
-    
-    const updatedRoutes = [...routes];
-    const routeIndex = updatedRoutes.findIndex(r => r.routeId === selectedRouteId);
+    if (!selectedRouteId || isReoptimizing) return;
+
+    const routeIndex = routes.findIndex(r => r.routeId === selectedRouteId);
     if (routeIndex === -1) return;
-    
-    const route = updatedRoutes[routeIndex];
+
+    const route = routes[routeIndex];
     if (route.isWillCall) return;
-    
-    const optimized = optimizeRoute(route.optimizedOrder, WAREHOUSE_LOCATION);
-    
-    updatedRoutes[routeIndex] = {
-        ...route,
-        optimizedOrder: optimized
-    };
-    setRoutes(updatedRoutes);
+
+    setIsReoptimizing(true);
+    setReoptimizedSuccess(false);
+    try {
+      const sourceStops = route.optimizedOrder?.length ? route.optimizedOrder : route.stops;
+      const geocodedStops = await ensureStopsGeocoded(sourceStops);
+      const optimized = optimizeRoute(geocodedStops, WAREHOUSE_LOCATION);
+
+      const coordById = new Map(geocodedStops.map(s => [s.id, { lat: s.lat, lng: s.lng }]));
+      const updatedStops = route.stops.map(s => {
+        const c = coordById.get(s.id);
+        return c ? { ...s, lat: c.lat, lng: c.lng } : s;
+      });
+
+      const updatedRoutes = routes.map((r, idx) =>
+        idx === routeIndex
+          ? {
+              ...r,
+              stops: updatedStops,
+              optimizedOrder: optimized,
+            }
+          : r
+      );
+
+      setRoutes(updatedRoutes);
+
+      if (activePlanMeta?.id) {
+        await updateRoutePlan(activePlanMeta.id, {
+          routeData: updatedRoutes,
+        }).catch(err => console.warn('Failed to auto-update saved route plan:', err));
+      }
+
+      setReoptimizedSuccess(true);
+      setTimeout(() => setReoptimizedSuccess(false), 2000);
+    } finally {
+      setIsReoptimizing(false);
+    }
   };
 
   const handleShareClick = (e: React.MouseEvent) => {
@@ -780,10 +814,15 @@ const App: React.FC = () => {
                      {!selectedRoute.isWillCall && (
                          <button 
                             onClick={handleReoptimize}
+                            disabled={isReoptimizing}
                             title="Re-optimize Route Path"
-                            className="text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 p-1.5 rounded-lg transition-colors cursor-pointer"
+                            className={`text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 p-1.5 rounded-lg transition-colors cursor-pointer disabled:opacity-50 flex items-center gap-1 ${reoptimizedSuccess ? 'bg-emerald-50 text-emerald-700' : ''}`}
                         >
-                            <RefreshCw size={18} />
+                            {reoptimizedSuccess ? (
+                              <CheckCircle2 size={18} className="text-emerald-600" />
+                            ) : (
+                              <RefreshCw size={18} className={isReoptimizing ? 'animate-spin' : ''} />
+                            )}
                         </button>
                      )}
                     <button 

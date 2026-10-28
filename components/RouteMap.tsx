@@ -71,18 +71,31 @@ const MapResizer: React.FC = () => {
   return null;
 };
 
-const MapUpdater: React.FC<{ routes: RouteGroup[] }> = ({ routes }) => {
+const getRoutePathKey = (route: RouteGroup): string =>
+  `${route.routeId}::${route.optimizedOrder.map(s => `${s.id}:${s.lat?.toFixed(5)},${s.lng?.toFixed(5)}`).join('|')}`;
+
+const MapUpdater: React.FC<{ routes: RouteGroup[]; selectedRouteId: string | null }> = ({ routes, selectedRouteId }) => {
   const map = useMap();
+  const boundsSignature = routes
+    .flatMap(r => r.optimizedOrder)
+    .filter(s => typeof s.lat === 'number' && typeof s.lng === 'number')
+    .map(s => `${s.lat!.toFixed(5)},${s.lng!.toFixed(5)}`)
+    .sort()
+    .join('|');
+
   useEffect(() => {
     if (routes.length > 0) {
-      const allPoints = routes.flatMap(r => r.optimizedOrder).map(s => [s.lat!, s.lng!] as [number, number]);
+      const allPoints = routes
+        .flatMap(r => r.optimizedOrder)
+        .filter(s => typeof s.lat === 'number' && typeof s.lng === 'number')
+        .map(s => [s.lat!, s.lng!] as [number, number]);
       if (allPoints.length > 0) {
         const bounds = L.latLngBounds(allPoints);
         bounds.extend([WAREHOUSE_LOCATION.lat, WAREHOUSE_LOCATION.lng]);
         map.fitBounds(bounds, { padding: [50, 50] });
       }
     }
-  }, [routes, map]);
+  }, [selectedRouteId, boundsSignature, map]);
   return null;
 };
 
@@ -93,26 +106,31 @@ const RouteMap: React.FC<RouteMapProps> = ({ routes, selectedRouteId }) => {
     ? routes.filter(r => r.routeId === selectedRouteId)
     : routes;
 
-  // Effect to fetch street-level geometry when a single route is selected
-  useEffect(() => {
-    const fetchGeometry = async () => {
-      if (selectedRouteId && displayedRoutes.length === 1) {
-        const route = displayedRoutes[0];
-        if (route.isWillCall) return;
-        if (detailedPaths[route.routeId]) return;
+  const selectedRoute = selectedRouteId && displayedRoutes.length === 1 ? displayedRoutes[0] : null;
+  const selectedPathKey = selectedRoute && !selectedRoute.isWillCall ? getRoutePathKey(selectedRoute) : null;
 
-        const polyline = await getRoutePolyline(route.optimizedOrder);
-        if (polyline) {
+  // Effect to fetch street-level geometry when a single route is selected or its stop sequence changes
+  useEffect(() => {
+    let isCancelled = false;
+    const fetchGeometry = async () => {
+      if (selectedRoute && selectedPathKey && !selectedRoute.isWillCall) {
+        if (detailedPaths[selectedPathKey]) return;
+
+        const polyline = await getRoutePolyline(selectedRoute.optimizedOrder);
+        if (!isCancelled && polyline) {
           setDetailedPaths(prev => ({
             ...prev,
-            [route.routeId]: polyline
+            [selectedPathKey]: polyline
           }));
         }
       }
     };
 
     fetchGeometry();
-  }, [selectedRouteId, displayedRoutes]);
+    return () => {
+      isCancelled = true;
+    };
+  }, [selectedRoute, selectedPathKey, detailedPaths]);
 
   return (
     <div className="h-full w-full rounded-xl overflow-hidden shadow-lg border border-slate-200 bg-slate-100 relative group">
@@ -161,12 +179,13 @@ const RouteMap: React.FC<RouteMapProps> = ({ routes, selectedRouteId }) => {
           const isWillCall = route.isWillCall;
           const markerIcon = createMarkerIcon(isWillCall ? '#d97706' : color); // Amber for Will Call, specific color for Routes
 
+          const pathKey = !isWillCall ? getRoutePathKey(route) : '';
+          const hasDetailedPath = !isWillCall && !!detailedPaths[pathKey];
           let path: [number, number][] = [];
           
           if (!isWillCall) {
-              const hasDetailedPath = !!detailedPaths[route.routeId];
               if (hasDetailedPath) {
-                  path = detailedPaths[route.routeId];
+                  path = detailedPaths[pathKey];
               } else {
                   path = [
                     [WAREHOUSE_LOCATION.lat, WAREHOUSE_LOCATION.lng] as [number, number],
@@ -175,8 +194,6 @@ const RouteMap: React.FC<RouteMapProps> = ({ routes, selectedRouteId }) => {
                   ];
               }
           }
-
-          const hasDetailedPath = !!detailedPaths[route.routeId];
 
           return (
             <React.Fragment key={route.routeId}>
@@ -233,7 +250,7 @@ const RouteMap: React.FC<RouteMapProps> = ({ routes, selectedRouteId }) => {
             </React.Fragment>
           );
         })}
-        <MapUpdater routes={displayedRoutes} />
+        <MapUpdater routes={displayedRoutes} selectedRouteId={selectedRouteId} />
       </MapContainer>
       
       {/* Legend / Info */}

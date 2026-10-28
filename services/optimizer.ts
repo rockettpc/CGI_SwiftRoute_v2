@@ -15,8 +15,24 @@ const generateId = (): string => {
   });
 };
 
+const geocodeCache = new Map<string, { lat: number; lng: number }>();
+
+const cleanStreetAddress = (addr: string): string => {
+  let s = (addr || '').trim();
+  // Remove unit/suite/apartment suffixes (e.g., "#19", "UNIT E", "STE 100")
+  s = s.replace(/\s+(?:#|UNIT|STE|SUITE|APT|BLDG|DEPT|SPC|SPACE)\b.*$/i, '');
+  s = s.replace(/\s*#.*$/, '');
+  // Collapse space inside ordinal street numbers (e.g., "9 TH" -> "9TH")
+  s = s.replace(/\b(\d+)\s+(ST|ND|RD|TH)\b/gi, '$1$2');
+  // Normalize common truncated street suffixes from CRM exports
+  s = s.replace(/\bBLV\.?\b/gi, 'BLVD');
+  s = s.replace(/\bBL\.?\b/gi, 'BLVD');
+  s = s.replace(/\bSANTA FE SPRING\b/gi, 'SANTA FE SPRINGS');
+  return s.replace(/\s+/g, ' ').trim();
+};
+
 /**
- * Geocode a single address using Nominatim (OpenStreetMap)
+ * Geocode a single query string using Nominatim (OpenStreetMap)
  */
 const geocodeAddress = async (address: string): Promise<{lat: number, lng: number} | null> => {
   try {
@@ -24,6 +40,7 @@ const geocodeAddress = async (address: string): Promise<{lat: number, lng: numbe
     url.searchParams.append('q', address);
     url.searchParams.append('format', 'json');
     url.searchParams.append('limit', '1');
+    url.searchParams.append('countrycodes', 'us');
 
     const res = await fetch(url.toString());
 
@@ -39,6 +56,86 @@ const geocodeAddress = async (address: string): Promise<{lat: number, lng: numbe
     console.error('Geocoding error for address:', address, error);
   }
   return null;
+};
+
+/**
+ * Geocode a stop with progressive address normalization and fallbacks
+ */
+export const geocodeStopLocation = async (
+  stop: Pick<Stop, 'address' | 'city' | 'state' | 'zip'>
+): Promise<{ lat: number; lng: number } | null> => {
+  const rawKey = `${stop.address}|${stop.city}|${stop.state}|${stop.zip}`.toLowerCase();
+  if (geocodeCache.has(rawKey)) {
+    return geocodeCache.get(rawKey)!;
+  }
+
+  const street = cleanStreetAddress(stop.address);
+  const city = (stop.city || '').trim();
+  const state = (stop.state || 'CA').trim();
+  const zip5 = (stop.zip || '').trim().split('-')[0];
+
+  const candidateQueries = Array.from(
+    new Set(
+      [
+        `${street}, ${city}, ${state} ${zip5}`.trim(),
+        zip5 ? `${street}, ${state} ${zip5}`.trim() : '',
+        `${street}, ${city}, ${state}`.trim(),
+        city && zip5 ? `${city}, ${state} ${zip5}`.trim() : '',
+        zip5 ? `${zip5}, ${state}, USA` : '',
+      ].filter(Boolean)
+    )
+  );
+
+  for (const query of candidateQueries) {
+    const coords = await geocodeAddress(query);
+    // Respect OpenStreetMap Nominatim rate limit (1 req/sec)
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    if (coords) {
+      geocodeCache.set(rawKey, coords);
+      return coords;
+    }
+  }
+
+  return null;
+};
+
+/**
+ * Checks whether a delivery stop is missing coordinates or sitting on the random Warehouse fallback
+ */
+export const hasFallbackCoordinates = (stop: Stop): boolean => {
+  const isWillCall =
+    stop.routeId.toLowerCase().includes('pickup') ||
+    stop.routeId.toLowerCase().includes('call') ||
+    stop.orders?.some(o =>
+      o.RouteName?.toLowerCase().includes('will call') ||
+      o.ShipMethod?.toLowerCase().includes('will call')
+    );
+  if (isWillCall) return false;
+  if (typeof stop.lat !== 'number' || typeof stop.lng !== 'number' || isNaN(stop.lat) || isNaN(stop.lng)) {
+    return true;
+  }
+  return (
+    Math.abs(stop.lat - WAREHOUSE_LOCATION.lat) <= 0.002 &&
+    Math.abs(stop.lng - WAREHOUSE_LOCATION.lng) <= 0.002
+  );
+};
+
+/**
+ * Re-geocodes any delivery stops in the list that currently have missing or fallback warehouse coordinates
+ */
+export const ensureStopsGeocoded = async (stops: Stop[]): Promise<Stop[]> => {
+  const updated: Stop[] = [];
+  for (const stop of stops) {
+    if (hasFallbackCoordinates(stop)) {
+      const coords = await geocodeStopLocation(stop);
+      if (coords) {
+        updated.push({ ...stop, lat: coords.lat, lng: coords.lng });
+        continue;
+      }
+    }
+    updated.push(stop);
+  }
+  return updated;
 };
 
 /**
@@ -124,18 +221,16 @@ export const enrichWithCoordinates = async (stops: Stop[]): Promise<Stop[]> => {
     return !isWC;
   });
 
-  // Create full address strings only for delivery stops
-  const addressList = deliveryStops.map(s => `${s.address}, ${s.city}, ${s.state} ${s.zip}`);
-  
-  // Call Nominatim API for each delivery address with a delay to respect rate limits (1 req/sec)
-  let coordsMap = new Map<string, { lat: number; lng: number }>();
-  for (const address of Array.from(new Set(addressList))) {
-    const coords = await geocodeAddress(address);
-    if (coords) {
-      coordsMap.set(address, coords);
+  // Geocode unique delivery stops using progressive address normalization
+  const coordsMap = new Map<string, { lat: number; lng: number }>();
+  for (const stop of deliveryStops) {
+    const fullAddr = `${stop.address}, ${stop.city}, ${stop.state} ${stop.zip}`;
+    if (!coordsMap.has(fullAddr)) {
+      const coords = await geocodeStopLocation(stop);
+      if (coords) {
+        coordsMap.set(fullAddr, coords);
+      }
     }
-    // Delay 1000ms to respect OpenStreetMap Nominatim rate limits
-    await new Promise(resolve => setTimeout(resolve, 1000));
   }
 
   return stops.map((stop) => {
