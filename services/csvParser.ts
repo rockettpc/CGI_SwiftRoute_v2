@@ -45,8 +45,8 @@ export const parseCRMExport = (csvContent: string): RawOrder[] => {
 
     const order: RawOrder = {
       ShipDate: getVal(2),
-      RouteID: getVal(3).trim(),
-      RouteName: getVal(4),
+      RouteID: getVal(3).trim() || 'UNASSIGNED',
+      RouteName: getVal(4).trim() || 'Unassigned Route',
       OrderID: getVal(18),
       Customer: getVal(8),
       Total: getVal(10),

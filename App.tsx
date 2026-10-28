@@ -75,62 +75,70 @@ const App: React.FC = () => {
 
     setIsLoading(true);
     setLoadingStep('parsing');
+    setLoadedFileName(file.name);
     
-    // Small delay to allow UI to render the parsing step
-    await new Promise(resolve => setTimeout(resolve, 600));
+    try {
+      // Small delay to allow UI to render the parsing step
+      await new Promise(resolve => setTimeout(resolve, 600));
 
-    const text = await file.text();
-    const rawOrders = parseCRMExport(text);
-    const validOrders = rawOrders.filter(o => o.Customer);
-    const stops = groupOrdersIntoStops(validOrders);
-    
-    setLoadingStep('geocoding');
-    // Delay to visualize transition
-    await new Promise(resolve => setTimeout(resolve, 400));
-    
-    const stopsWithCoords = await enrichWithCoordinates(stops);
-
-    setLoadingStep('optimizing');
-    await new Promise(resolve => setTimeout(resolve, 800));
-
-    const routeIds = Array.from(new Set(stopsWithCoords.map(s => s.routeId)));
-    const groupedRoutes: RouteGroup[] = routeIds.map(id => {
-      const routeStops = stopsWithCoords.filter(s => s.routeId === id);
+      const text = await file.text();
+      const rawOrders = parseCRMExport(text);
+      const validOrders = rawOrders.filter(o => o.Customer);
+      const stops = groupOrdersIntoStops(validOrders);
       
-      const isWillCall = id.toLowerCase().includes('call') || 
-                         id.toLowerCase().includes('pickup') ||
-                         routeStops.some(s => s.orders.some(o => o.ShipMethod.toLowerCase().includes('will call'))) ||
-                         routeStops.some(s => s.orders.some(o => o.RouteName.toLowerCase().includes('will call')));
-
-      let optimized: Stop[];
-      if (isWillCall) {
-        optimized = routeStops.map((s, i) => ({
-          ...s,
-          optimizedIndex: 0 
-        }));
-      } else {
-        optimized = optimizeRoute(routeStops, WAREHOUSE_LOCATION);
-      }
+      setLoadingStep('geocoding');
+      // Delay to visualize transition
+      await new Promise(resolve => setTimeout(resolve, 400));
       
-      return {
-        routeId: id,
-        routeName: isWillCall ? "Will Call / Pickup" : (routeStops[0]?.orders[0]?.RouteName || id),
-        stops: routeStops,
-        totalWeight: routeStops.reduce((sum, s) => sum + s.totalWeight, 0),
-        totalPieces: routeStops.reduce((sum, s) => sum + s.totalPieces, 0),
-        totalValue: routeStops.reduce((sum, s) => sum + s.totalValue, 0),
-        optimizedOrder: optimized,
-        isWillCall: isWillCall
-      };
-    });
+      const stopsWithCoords = await enrichWithCoordinates(stops);
 
-    setRoutes(groupedRoutes);
-    updateMetrics(groupedRoutes, stops.length);
-    
-    // Final small delay before clearing overlay
-    await new Promise(resolve => setTimeout(resolve, 500));
-    setIsLoading(false);
-    setLoadingStep('idle');
+      setLoadingStep('optimizing');
+      await new Promise(resolve => setTimeout(resolve, 800));
+
+      const routeIds = Array.from(new Set(stopsWithCoords.map(s => s.routeId)));
+      const groupedRoutes: RouteGroup[] = routeIds.map(id => {
+        const routeStops = stopsWithCoords.filter(s => s.routeId === id);
+        
+        const isWillCall = id.toLowerCase().includes('call') || 
+                           id.toLowerCase().includes('pickup') ||
+                           routeStops.some(s => s.orders.some(o => o.ShipMethod.toLowerCase().includes('will call'))) ||
+                           routeStops.some(s => s.orders.some(o => o.RouteName.toLowerCase().includes('will call')));
+
+        let optimized: Stop[];
+        if (isWillCall) {
+          optimized = routeStops.map((s, i) => ({
+            ...s,
+            optimizedIndex: 0 
+          }));
+        } else {
+          optimized = optimizeRoute(routeStops, WAREHOUSE_LOCATION);
+        }
+        
+        return {
+          routeId: id,
+          routeName: isWillCall ? "Will Call / Pickup" : (routeStops[0]?.orders[0]?.RouteName || id),
+          stops: routeStops,
+          totalWeight: routeStops.reduce((sum, s) => sum + s.totalWeight, 0),
+          totalPieces: routeStops.reduce((sum, s) => sum + s.totalPieces, 0),
+          totalValue: routeStops.reduce((sum, s) => sum + s.totalValue, 0),
+          optimizedOrder: optimized,
+          isWillCall: isWillCall
+        };
+      });
+
+      setRoutes(groupedRoutes);
+      updateMetrics(groupedRoutes, stops.length);
+      
+      // Final small delay before clearing overlay
+      await new Promise(resolve => setTimeout(resolve, 500));
+    } catch (error) {
+      console.error('Error processing CSV file:', error);
+      alert('Failed to process CSV file: ' + (error instanceof Error ? error.message : String(error)));
+    } finally {
+      setIsLoading(false);
+      setLoadingStep('idle');
+      event.target.value = '';
+    }
   };
 
   const updateMetrics = (currentRoutes: RouteGroup[], totalStops: number) => {
@@ -537,9 +545,9 @@ const App: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col font-sans">
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden bg-slate-50 flex flex-col font-sans">
       {/* Navbar */}
-      <header className="bg-white border-b border-slate-200 px-6 py-4 flex flex-wrap items-center justify-between gap-4 sticky top-0 z-50 shadow-sm">
+      <header className="bg-white border-b border-slate-200 px-6 py-4 flex flex-wrap items-center justify-between gap-4 shrink-0 z-50 shadow-sm">
         <div className="flex items-center gap-6">
           <div className="flex items-center gap-3">
             <div className="bg-blue-600 p-2 rounded-lg text-white shadow-md shadow-blue-200">
@@ -606,17 +614,17 @@ const App: React.FC = () => {
       </header>
 
       {mainTab === 'history' ? (
-        <main className="flex-1 p-6 overflow-y-auto max-w-7xl mx-auto w-full">
+        <main className="flex-1 min-h-0 p-6 overflow-y-auto max-w-7xl mx-auto w-full">
           <SavedRoutesHistory
             onReopenRoutePlan={handleReopenRoutePlan}
             onEditRoutePlanModal={handleEditRoutePlanModal}
           />
         </main>
       ) : (
-        <main className="flex-1 p-6 grid grid-cols-12 gap-6 overflow-hidden max-h-[calc(100vh-80px)]">
+        <main className="flex-1 min-h-0 p-6 grid grid-cols-12 gap-6 lg:overflow-hidden">
 
         {/* Left Column: Stats & Fleet */}
-        <div className="col-span-12 lg:col-span-3 flex flex-col gap-4 overflow-y-auto pr-2 custom-scrollbar">
+        <div className="col-span-12 lg:col-span-3 flex flex-col gap-4 lg:h-full lg:min-h-0 overflow-y-auto pr-2 custom-scrollbar">
           {/* Global Dashboard Cards */}
           <div className="grid grid-cols-2 gap-4">
             <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
@@ -753,8 +761,8 @@ const App: React.FC = () => {
         </div>
 
         {/* Center/Right Column: Map & Stop Details */}
-        <div className="col-span-12 lg:col-span-9 flex flex-col gap-6 h-full overflow-hidden">
-          <div className="flex-1 relative min-h-[400px]">
+        <div className="col-span-12 lg:col-span-9 flex flex-col gap-6 lg:h-full min-h-0 overflow-hidden">
+          <div className="flex-1 relative min-h-[300px]">
             {/* Map Component - Only show delivery routes in map */}
             <RouteMap routes={deliveryRoutes} selectedRouteId={selectedRouteId} />
             
@@ -842,7 +850,7 @@ const App: React.FC = () => {
 
           {/* Bottom Details (Hidden if no file) */}
           {deliveryRoutes.length > 0 && (
-            <div className="h-48 bg-white rounded-xl border border-slate-200 shadow-sm flex flex-col overflow-hidden">
+            <div className="h-44 shrink-0 bg-white rounded-xl border border-slate-200 shadow-sm flex flex-col overflow-hidden">
               <div className="px-4 py-2 border-b border-slate-100 bg-slate-50 flex justify-between items-center">
                 <span className="text-xs font-bold text-slate-500 uppercase flex items-center gap-2">
                   <Package size={14} /> Truck Capacity Monitoring

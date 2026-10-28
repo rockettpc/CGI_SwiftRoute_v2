@@ -4,6 +4,17 @@ import { WAREHOUSE_LOCATION } from '../constants';
 
 const NOMINATIM_URL = 'https://nominatim.openstreetmap.org/search';
 
+const generateId = (): string => {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+};
+
 /**
  * Geocode a single address using Nominatim (OpenStreetMap)
  */
@@ -14,12 +25,7 @@ const geocodeAddress = async (address: string): Promise<{lat: number, lng: numbe
     url.searchParams.append('format', 'json');
     url.searchParams.append('limit', '1');
 
-    const res = await fetch(url.toString(), {
-      headers: {
-        // Nominatim requires a user-agent
-        'User-Agent': 'SwiftRoute Optimizer App'
-      }
-    });
+    const res = await fetch(url.toString());
 
     if (!res.ok) return null;
     const data = await res.json();
@@ -34,7 +40,6 @@ const geocodeAddress = async (address: string): Promise<{lat: number, lng: numbe
   }
   return null;
 };
-import { WAREHOUSE_LOCATION } from '../constants';
 
 /**
  * Calculate simple Haversine distance between two coordinates
@@ -89,7 +94,7 @@ export const groupOrdersIntoStops = (orders: any[]): Stop[] => {
     } else {
       const val = parseFloat(order.Total.replace(/[$,]/g, '')) || 0;
       stopMap.set(key, {
-        id: crypto.randomUUID(),
+        id: generateId(),
         address: order.Address,
         city: order.City,
         state: order.State,
